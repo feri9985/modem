@@ -1,14 +1,52 @@
 name: Build APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP="$(ls -t *.zip | head -n1)"
+          echo "Using $ZIP"
+          rm -rf src && mkdir src
+          unzip -q -o "$ZIP" -d src
+          DIR="$(dirname "$(find src -name settings.gradle | head -n1)")"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v3
-        with: { gradle-version: 8.7 }
-      - run: gradle assembleDebug
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build release APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleRelease -PverCode=${{ github.run_number }} --no-daemon
+
+      - name: Rename APK
+        run: cp "$PROJECT_DIR"/app/build/outputs/apk/release/app-release.apk H158-Control.apk
+
       - uses: actions/upload-artifact@v4
-        with: { name: ModemManager-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with:
+          name: H158-Control
+          path: H158-Control.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: H158 Control build ${{ github.run_number }}
+          files: H158-Control.apk
